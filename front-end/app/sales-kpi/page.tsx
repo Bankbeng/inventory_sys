@@ -72,8 +72,19 @@ export default function SalesKpiPage() {
   });
 
   const salespersonTotals = new Map<number, RankedSalesperson>();
-  const categoryTotals = new Map<number, Map<string, SalesCategory>>();
+  const salespersonCategoryTotals = new Map<number, Map<string, SalesCategory>>();
+  const categoryTotals = new Map<string, SalesCategory>();
   for (const order of periodOrders) {
+    for (const detail of order.details ?? []) {
+      const categoryName = detail.product?.category?.trim() || "Uncategorized";
+      const category = categoryTotals.get(categoryName);
+      categoryTotals.set(categoryName, {
+        name: categoryName,
+        total: (category?.total ?? 0) + detail.quantity_sold * detail.sold_at_price,
+        quantity: (category?.quantity ?? 0) + detail.quantity_sold,
+      });
+    }
+
     if (!order.salesperson) continue;
 
     const { staff_id: staffId, staff_name: name } = order.salesperson;
@@ -92,10 +103,10 @@ export default function SalesKpiPage() {
       categories: [],
     });
 
-    let personCategories = categoryTotals.get(staffId);
+    let personCategories = salespersonCategoryTotals.get(staffId);
     if (!personCategories) {
       personCategories = new Map<string, SalesCategory>();
-      categoryTotals.set(staffId, personCategories);
+      salespersonCategoryTotals.set(staffId, personCategories);
     }
 
     for (const detail of order.details ?? []) {
@@ -111,12 +122,16 @@ export default function SalesKpiPage() {
 
   const rankedSalespeople = [...salespersonTotals.values()].map((person) => ({
     ...person,
-    categories: [...(categoryTotals.get(person.staffId)?.values() ?? [])].sort(
+    categories: [...(salespersonCategoryTotals.get(person.staffId)?.values() ?? [])].sort(
       (first, second) => second.total - first.total || first.name.localeCompare(second.name),
     ),
   })).sort(
     (first, second) => second.total - first.total || first.name.localeCompare(second.name),
   );
+  const rankedCategories = [...categoryTotals.values()].sort(
+    (first, second) => second.total - first.total || first.name.localeCompare(second.name),
+  );
+  const categorySalesTotal = rankedCategories.reduce((total, category) => total + category.total, 0);
   const validDateRange = Boolean(startDate && endDate && startDate <= endDate);
   const reportIsReady = salesPeriod === "all" || validDateRange;
   const reportSalesTotal = reportIsReady
@@ -252,6 +267,47 @@ export default function SalesKpiPage() {
                   {reportIsReady && leadingSalesperson ? formatCurrency(leadingSalesperson.total) : "Highest sales total"}
                 </p>
               </article>
+            </section>
+
+            <section aria-labelledby="sales-category-heading" className="mb-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+              <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
+                <div>
+                  <p className="text-xs font-semibold tracking-wide text-teal-700 uppercase">Product mix</p>
+                  <h2 id="sales-category-heading" className="mt-1 text-lg font-semibold text-slate-950">Sales per category</h2>
+                </div>
+                <p className="text-xs text-slate-500">Item totals before order discounts and tax</p>
+              </div>
+              {reportIsReady && rankedCategories.length > 0 ? (
+                <ul className="space-y-4" aria-label="Sales totals by category">
+                  {rankedCategories.map((category) => {
+                    const categoryShare = categorySalesTotal > 0
+                      ? (category.total / categorySalesTotal) * 100
+                      : 0;
+                    return (
+                      <li key={category.name}>
+                        <div className="mb-1.5 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-sm">
+                          <span className="font-medium text-slate-800">{category.name}</span>
+                          <span className="text-right tabular-nums text-slate-700">
+                            {formatCurrency(category.total)}
+                            <span className="ml-1.5 text-xs text-slate-400">· {category.quantity} units · {categoryShare.toFixed(1)}%</span>
+                          </span>
+                        </div>
+                        <div
+                          className="h-2 overflow-hidden rounded-full bg-slate-100"
+                          role="img"
+                          aria-label={`${category.name}: ${categoryShare.toFixed(1)} percent of category sales`}
+                        >
+                          <div className="h-full rounded-full bg-teal-600" style={{ width: `${categoryShare}%` }} />
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : (
+                <p className="rounded-xl bg-slate-50 px-4 py-8 text-center text-sm text-slate-500">
+                  {reportIsReady ? "No category sales recorded for this period." : "Choose a valid date range to view category sales."}
+                </p>
+              )}
             </section>
 
             <section aria-labelledby="sales-rank-heading" className="mb-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">

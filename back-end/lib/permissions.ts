@@ -4,6 +4,7 @@ export const APP_PAGES = [
   { path: "/dashboard", label: "Dashboard" },
   { path: "/stock", label: "Stock" },
   { path: "/stock-remaining", label: "Remaining stock" },
+  { path: "/stock-movements", label: "Stock movements" },
   { path: "/products", label: "Products" },
   { path: "/customers", label: "Customers" },
   { path: "/warehouses", label: "Warehouses" },
@@ -93,16 +94,19 @@ export function pagesForApi(path: string, method: string): string[] | null {
     return ["/sales", "/accounts-receivable", "/sales-kpi", "/dashboard", "/transactions"];
   }
   if (path.startsWith("/api/products")) {
-    return ["/products", "/sales", "/stock", "/transactions"];
+    return ["/products", "/sales", "/stock", "/transactions", "/stock-movements"];
   }
   if (path.startsWith("/api/warehouses")) {
-    return ["/warehouses", "/sales", "/stock"];
+    return ["/warehouses", "/sales", "/stock", "/stock-movements"];
   }
   if (path.startsWith("/api/vehicles")) {
-    return ["/vehicles", "/sales", "/stock"];
+    return ["/vehicles", "/sales", "/stock", "/stock-movements"];
   }
   if (path.startsWith("/api/warehouse-stocks") || path.startsWith("/api/vehicle-stocks")) {
     return ["/stock", "/stock-remaining", "/dashboard"];
+  }
+  if (path.startsWith("/api/stock-movements")) {
+    return ["/stock-movements"];
   }
   if (path.startsWith("/api/inventory-transactions")) {
     return ["/transactions", "/stock"];

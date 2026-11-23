@@ -9,6 +9,7 @@ const navItems = [
   { href: "/dashboard", label: "ລາຍງານລວມ" },
   { href: "/stock", label: "ຂົນຍ້າຍ" },
   { href: "/stock-remaining", label: "ເຄື່ອງຍັງເຫຼືອ" },
+  { href: "/stock-movements", label: "Product movement" },
   { href: "/products", label: "ສິນຄ້າ" },
   { href: "/staff", label: "ພະນັກງານ" },
   { href: "/customers", label: "ລູກຄ້າ" },
