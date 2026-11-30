@@ -98,6 +98,8 @@ function getGroupPaid(group: ReportGroup) {
 export default function AccountsReceivablePage() {
   const [orders, setOrders] = useState<Receivable[]>([]);
   const [loading, setLoading] = useState(true);
+  const PAGE_SIZE = 50;
+  const [page, setPage] = useState(1);
   const [processingOrderId, setProcessingOrderId] = useState<number | null>(null);
   const [paymentAmounts, setPaymentAmounts] = useState<Record<number, string>>({});
   const [paymentNotes, setPaymentNotes] = useState<Record<number, string>>({});
@@ -149,6 +151,12 @@ export default function AccountsReceivablePage() {
   const visibleOrders = showSettledOrders
     ? orders
     : orders.filter((order) => getOutstanding(order) > 0.000001);
+  const totalPages = Math.ceil(visibleOrders.length / PAGE_SIZE);
+  const safePage = Math.min(page, Math.max(1, totalPages));
+  const paginatedVisibleOrders = visibleOrders.slice(
+    (safePage - 1) * PAGE_SIZE,
+    safePage * PAGE_SIZE,
+  );
   const reportGroups = useMemo(
     () => groupOutstandingOrders(orders, reportGroupBy),
     [orders, reportGroupBy],
@@ -433,7 +441,10 @@ export default function AccountsReceivablePage() {
                 <input
                   type="checkbox"
                   checked={showSettledOrders}
-                  onChange={(event) => setShowSettledOrders(event.target.checked)}
+                  onChange={(event) => {
+                    setShowSettledOrders(event.target.checked);
+                    setPage(1);
+                  }}
                   className="h-4 w-4 rounded border-slate-300 text-cyan-600"
                 />
                 Show settled orders
@@ -463,7 +474,7 @@ export default function AccountsReceivablePage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
-                  {visibleOrders.map((order) => (
+                  {paginatedVisibleOrders.map((order) => (
                     <tr key={order.order_id} className="hover:bg-slate-50">
                       <td className="px-4 py-3 font-medium text-slate-900">{formatSalesOrderNumber(order.order_number)}</td>
                       <td className="px-4 py-3 text-slate-600">{order.customer_name}</td>
@@ -544,6 +555,31 @@ export default function AccountsReceivablePage() {
                   ))}
                 </tbody>
               </table>
+            </div>
+          )}
+          {!loading && totalPages > 1 && (
+            <div className="flex items-center justify-between border-t border-slate-200 px-4 py-3">
+              <span className="text-sm text-slate-500">
+                Page {safePage} of {totalPages} · {visibleOrders.length} orders
+              </span>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPage(Math.max(1, safePage - 1))}
+                  disabled={safePage <= 1}
+                  className="rounded-lg border border-slate-300 px-3 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  Previous
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPage(Math.min(totalPages, safePage + 1))}
+                  disabled={safePage >= totalPages}
+                  className="rounded-lg border border-slate-300 px-3 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  Next
+                </button>
+              </div>
             </div>
           )}
         </section>
