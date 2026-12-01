@@ -167,7 +167,7 @@ export default function CustomersPage() {
                 value={form.customer_name}
                 onChange={(event) => setForm((current) => ({ ...current, customer_name: event.target.value }))}
                 className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-slate-900 outline-none transition focus:border-cyan-400"
-                placeholder="Customer name"
+                placeholder="ຊື່ລູກຄ້າ ແລະ ທີ່ຢູ່"
               />
             </label>
 

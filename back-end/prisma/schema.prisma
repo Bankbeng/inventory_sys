@@ -58,6 +58,7 @@ model Product {
   vehicleStocks      VehicleStock[]
   transactionDetails TransactionDetail[]
   salesOrderDetails  SalesOrderDetail[]
+  profitPurchases    ProductProfitPurchase[]
 
   @@map("PRODUCT")
 }
@@ -244,4 +245,17 @@ model SalesOrderDetail {
 
   @@id([order_id, product_id])
   @@map("SALES_ORDER_DETAIL")
+}
+
+model ProductProfitPurchase {
+  id            Int      @id @default(autoincrement())
+  product_id    Int
+  purchase_date DateTime @db.Date
+  quantity      Int
+  unit_cost     Float
+
+  product Product @relation(fields: [product_id], references: [product_id], onDelete: Restrict)
+
+  @@index([purchase_date, product_id])
+  @@map("PRODUCT_PROFIT_PURCHASE")
 }

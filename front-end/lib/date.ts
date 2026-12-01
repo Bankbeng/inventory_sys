@@ -1,5 +1,17 @@
 type DateValue = string | number | Date;
 
+export function getCurrentMonthDateRange() {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const lastDay = new Date(year, now.getMonth() + 1, 0).getDate();
+
+  return {
+    startDate: `${year}-${month}-01`,
+    endDate: `${year}-${month}-${String(lastDay).padStart(2, "0")}`,
+  };
+}
+
 function toDate(value: DateValue) {
   return value instanceof Date ? value : new Date(value);
 }

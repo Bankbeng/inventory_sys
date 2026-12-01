@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { API_BASE_URL } from "@/lib/config";
 import { formatCurrency } from "@/lib/currency";
+import { getCurrentMonthDateRange } from "@/lib/date";
 
 type Stock = {
   quantity: number;
@@ -48,14 +49,15 @@ function localDateKey(value: string) {
 }
 
 export default function DashboardPage() {
+  const [defaultDateRange] = useState(getCurrentMonthDateRange);
   const [warehouseStocks, setWarehouseStocks] = useState<Stock[]>([]);
   const [vehicleStocks, setVehicleStocks] = useState<Stock[]>([]);
   const [orders, setOrders] = useState<SalesOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [salesPeriod, setSalesPeriod] = useState<SalesPeriod>("all");
-  const [startDate, setStartDate] = useState("");
-  const [endDate, setEndDate] = useState("");
+  const [salesPeriod, setSalesPeriod] = useState<SalesPeriod>("range");
+  const [startDate, setStartDate] = useState(defaultDateRange.startDate);
+  const [endDate, setEndDate] = useState(defaultDateRange.endDate);
 
   useEffect(() => {
     async function loadDashboardData() {

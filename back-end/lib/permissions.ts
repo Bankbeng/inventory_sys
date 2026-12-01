@@ -13,6 +13,7 @@ export const APP_PAGES = [
   { path: "/sales-management", label: "Sales order management" },
   { path: "/accounts-receivable", label: "Receivables" },
   { path: "/sales-kpi", label: "Sales KPI" },
+  { path: "/product-profit", label: "Product profit" },
   { path: "/transactions", label: "Transactions" },
   { path: "/staff", label: "Staff management" },
 ] as const;
@@ -91,10 +92,13 @@ export function pagesForApi(path: string, method: string): string[] | null {
     if (method === "PATCH" || method === "DELETE") {
       return ["/sales-management"];
     }
-    return ["/sales", "/accounts-receivable", "/sales-kpi", "/dashboard", "/transactions"];
+    return ["/sales", "/accounts-receivable", "/sales-kpi", "/product-profit", "/dashboard", "/transactions"];
+  }
+  if (path.startsWith("/api/product-profit-purchases")) {
+    return ["/product-profit"];
   }
   if (path.startsWith("/api/products")) {
-    return ["/products", "/sales", "/stock", "/transactions", "/stock-movements"];
+    return ["/products", "/sales", "/stock", "/transactions", "/stock-movements", "/product-profit"];
   }
   if (path.startsWith("/api/warehouses")) {
     return ["/warehouses", "/sales", "/stock", "/stock-movements"];

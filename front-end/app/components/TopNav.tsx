@@ -19,6 +19,7 @@ const navItems = [
   { href: "/sales-management", label: "Manage sales orders" },
   { href: "/accounts-receivable", label: "ໜີ້ຕ້ອງຮັບ" },
   { href: "/sales-kpi", label: "ຍອດຂາຍພະນັກງານ" },
+  { href: "/product-profit", label: "Monthly product profit" },
   { href: "/transactions", label: "ປະຫວັດ" },
 ];
 
