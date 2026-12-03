@@ -230,7 +230,7 @@ export default function AccountsReceivablePage() {
             <div>
               <h2 className="text-lg font-semibold text-slate-900">Outstanding receivables report</h2>
               <p className="mt-1 text-sm text-slate-600">
-                Order-by-order balances, products, and payment history grouped by salesperson or customer.
+                Outstanding order balances grouped by salesperson or customer.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -282,7 +282,7 @@ export default function AccountsReceivablePage() {
             </div>
           </div>
 
-          <div className="p-5">
+          <div className="p-3 sm:p-4">
             <div className="mb-5 hidden print:block">
               <h1 className="text-2xl font-bold">Outstanding receivables report</h1>
               <p className="mt-1 text-sm">
@@ -307,14 +307,14 @@ export default function AccountsReceivablePage() {
                   : `No outstanding balances for ${reportEntity}.`}
               </p>
             ) : (
-              <div className="space-y-6">
+              <div className="space-y-3">
                 {visibleReportGroups.map((group) => (
-                  <section key={group.name} className="overflow-hidden rounded-xl border border-slate-200 print:break-inside-avoid">
-                    <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 px-4 py-3">
+                  <section key={group.name} className="overflow-hidden border border-slate-300 print:break-inside-auto">
+                    <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-100 px-3 py-2">
                       <div>
-                        <h3 className="font-semibold text-slate-900">{group.name}</h3>
+                        <h3 className="text-sm font-semibold text-slate-900">{group.name}</h3>
                         {reportGroupBy === "customer" && (
-                          <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600">
+                          <div className="flex flex-wrap gap-x-3 text-xs text-slate-600">
                             {group.orders[0]?.customer?.phone_number && (
                               <span>Phone: {group.orders[0].customer.phone_number}</span>
                             )}
@@ -331,93 +331,66 @@ export default function AccountsReceivablePage() {
                           </div>
                         )}
                       </div>
-                      <p className="text-right text-xs text-slate-600">
+                      <p className="text-right text-xs tabular-nums text-slate-600">
                         {group.orders.length} unpaid {group.orders.length === 1 ? "order" : "orders"} ·
                         {" "}{formatCurrency(getGroupOutstanding(group))} due ·
                         {" "}{formatCurrency(getGroupPaid(group))} paid
                       </p>
                     </div>
 
-                    {group.orders.map((order) => {
-                      const outstanding = getOutstanding(order);
-                      const paid = order.total_amount - outstanding;
-                      return (
-                        <article key={order.order_id} className="border-t border-slate-200 p-4">
-                          <div className="flex flex-wrap items-start justify-between gap-3">
-                            <div>
-                              <h4 className="font-semibold text-slate-900">{formatSalesOrderNumber(order.order_number)} · {order.customer_name}</h4>
-                              <p className="mt-1 text-xs text-slate-600">
-                                Salesperson: {order.salesperson?.staff_name ?? "Unknown"} ·
-                                {" "}Order date: {formatDate(order.order_date)} ·
-                                {" "}{getDebtDays(order)} {getDebtDays(order) === 1 ? "day" : "days"} outstanding
-                              </p>
-                            </div>
-                            <div className="grid grid-cols-3 gap-x-4 text-right text-xs">
-                              <span className="text-slate-500">Order total</span>
-                              <span className="text-slate-500">Paid</span>
-                              <span className="font-semibold text-amber-700">Balance due</span>
-                              <span className="font-medium text-slate-900">{formatCurrency(order.total_amount)}</span>
-                              <span className="font-medium text-emerald-700">{formatCurrency(paid)}</span>
-                              <span className="font-bold text-amber-700">{formatCurrency(outstanding)}</span>
-                            </div>
-                          </div>
-
-                          <div className="mt-3 grid gap-4 md:grid-cols-2">
-                            <div>
-                              <h5 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">Items</h5>
-                              {order.details.length > 0 ? (
-                                <ul className="space-y-1 text-xs text-slate-700">
-                                  {order.details.map((detail) => (
-                                    <li key={`${order.order_id}-${detail.product_id}`} className="flex justify-between gap-3">
-                                      <span>
-                                        {detail.product?.product_name ?? `Product ${detail.product_id}`} × {detail.quantity_sold}
-                                        {" "}@ {formatCurrency(detail.sold_at_price)}
-                                      </span>
-                                      <span className="shrink-0 font-medium">
-                                        {formatCurrency(detail.quantity_sold * detail.sold_at_price)}
-                                      </span>
-                                    </li>
-                                  ))}
-                                  {order.discount_amount > 0 && (
-                                    <li className="flex justify-between gap-3 border-t border-slate-200 pt-1 text-slate-600">
-                                      <span>Discount</span>
-                                      <span className="shrink-0 font-medium">
-                                        -{formatCurrency(order.discount_amount)}
-                                      </span>
-                                    </li>
-                                  )}
-                                </ul>
-                              ) : (
-                                <p className="text-xs text-slate-500">No item details available.</p>
-                              )}
-                            </div>
-                            <div>
-                              <h5 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">Payment history</h5>
-                              {order.payments.length > 0 ? (
-                                <ul className="space-y-1 text-xs text-slate-700">
-                                  {order.payments.map((payment) => (
-                                    <li key={payment.payment_id} className="flex justify-between gap-3">
-                                      <span>
-                                        {formatDate(payment.paid_at)}
-                                        {payment.note ? ` · ${payment.note}` : ""}
-                                        {" "}· Recorded by {payment.recordedBy?.staff_name ?? "Unknown"}
-                                      </span>
-                                      <span className="shrink-0 font-medium">{formatCurrency(Number(payment.amount))}</span>
-                                    </li>
-                                  ))}
-                                </ul>
-                              ) : (
-                                <p className="text-xs text-slate-500">No payments recorded.</p>
-                              )}
-                            </div>
-                          </div>
-                        </article>
-                      );
-                    })}
+                    <div className="overflow-x-auto">
+                      <table className="w-full border-collapse text-xs">
+                        <thead className="bg-white text-left text-slate-600">
+                          <tr className="border-b border-slate-300">
+                            <th scope="col" className="whitespace-nowrap border-r border-slate-200 px-2 py-1.5 font-semibold">Order</th>
+                            <th scope="col" className="border-r border-slate-200 px-2 py-1.5 font-semibold">Customer</th>
+                            <th scope="col" className="whitespace-nowrap border-r border-slate-200 px-2 py-1.5 font-semibold">Salesperson</th>
+                            <th scope="col" className="whitespace-nowrap border-r border-slate-200 px-2 py-1.5 font-semibold">Order date</th>
+                            <th scope="col" className="whitespace-nowrap border-r border-slate-200 px-2 py-1.5 text-right font-semibold">Days</th>
+                            <th scope="col" className="whitespace-nowrap border-r border-slate-200 px-2 py-1.5 text-right font-semibold">Order total</th>
+                            <th scope="col" className="whitespace-nowrap border-r border-slate-200 px-2 py-1.5 text-right font-semibold">Paid</th>
+                            <th scope="col" className="whitespace-nowrap px-2 py-1.5 text-right font-semibold text-amber-700">Balance due</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-200">
+                          {group.orders.map((order) => {
+                            const outstanding = getOutstanding(order);
+                            const paid = order.total_amount - outstanding;
+                            const debtDays = getDebtDays(order);
+                            return (
+                              <tr key={order.order_id} className="break-inside-avoid odd:bg-slate-50/70">
+                                <td className="whitespace-nowrap border-r border-slate-200 px-2 py-1.5 font-medium text-slate-900">
+                                  {formatSalesOrderNumber(order.order_number)}
+                                </td>
+                                <td className="border-r border-slate-200 px-2 py-1.5 text-slate-700">{order.customer_name}</td>
+                                <td className="whitespace-nowrap border-r border-slate-200 px-2 py-1.5 text-slate-700">
+                                  {order.salesperson?.staff_name ?? "Unknown"}
+                                </td>
+                                <td className="whitespace-nowrap border-r border-slate-200 px-2 py-1.5 text-slate-700">
+                                  {formatDate(order.order_date)}
+                                </td>
+                                <td className="whitespace-nowrap border-r border-slate-200 px-2 py-1.5 text-right tabular-nums text-slate-700">
+                                  {debtDays}
+                                </td>
+                                <td className="whitespace-nowrap border-r border-slate-200 px-2 py-1.5 text-right tabular-nums text-slate-700">
+                                  {formatCurrency(order.total_amount)}
+                                </td>
+                                <td className="whitespace-nowrap border-r border-slate-200 px-2 py-1.5 text-right tabular-nums text-slate-700">
+                                  {formatCurrency(paid)}
+                                </td>
+                                <td className="whitespace-nowrap px-2 py-1.5 text-right font-semibold tabular-nums text-amber-700">
+                                  {formatCurrency(outstanding)}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
                   </section>
                 ))}
 
-                <div className="flex flex-wrap justify-end gap-x-6 gap-y-2 border-t-2 border-slate-300 pt-4 text-sm">
+                <div className="flex flex-wrap justify-end gap-x-6 gap-y-1 border-t-2 border-slate-300 pt-2 text-xs">
                   <span>{reportOrderCount} unpaid orders</span>
                   <span>Total paid: <strong>{formatCurrency(visibleReportGroups.reduce((sum, group) => sum + getGroupPaid(group), 0))}</strong></span>
                   <span>Total outstanding: <strong>{formatCurrency(reportTotal)}</strong></span>
@@ -587,8 +560,8 @@ export default function AccountsReceivablePage() {
       <style jsx global>{`
         @media print {
           @page {
-            size: auto;
-            margin: 16mm;
+            size: landscape;
+            margin: 10mm;
           }
 
           body * {
@@ -609,13 +582,24 @@ export default function AccountsReceivablePage() {
             box-shadow: none !important;
           }
 
-          .print-report section,
-          .print-report article {
-            break-inside: avoid;
+          .print-report section {
+            break-inside: auto;
           }
 
           .print-report .overflow-hidden {
             overflow: visible !important;
+          }
+
+          .print-report .overflow-x-auto {
+            overflow: visible !important;
+          }
+
+          .print-report thead {
+            display: table-header-group;
+          }
+
+          .print-report tr {
+            break-inside: avoid;
           }
         }
       `}</style>
