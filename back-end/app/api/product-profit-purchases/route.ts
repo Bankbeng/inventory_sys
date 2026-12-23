@@ -33,21 +33,35 @@ export async function OPTIONS() {
 }
 
 export async function GET(request: Request) {
-  const month = parseMonth(new URL(request.url).searchParams.get("month"));
-  if (!month) {
-    return NextResponse.json(
-      { error: "month must be a valid YYYY-MM value" },
-      { status: 400, headers: corsHeaders },
-    );
+  const url = new URL(request.url);
+  const monthValue = url.searchParams.get("month");
+  const dateToValue = url.searchParams.get("dateTo");
+  let end: Date | null = null;
+
+  if (monthValue !== null) {
+    const month = parseMonth(monthValue);
+    if (!month) {
+      return NextResponse.json(
+        { error: "month must be a valid YYYY-MM value" },
+        { status: 400, headers: corsHeaders },
+      );
+    }
+    end = month.end;
+  } else if (dateToValue !== null) {
+    end = parseDate(dateToValue);
+    if (!end) {
+      return NextResponse.json(
+        { error: "dateTo must be a valid YYYY-MM-DD date" },
+        { status: 400, headers: corsHeaders },
+      );
+    }
+    end = new Date(end.getTime() + 24 * 60 * 60 * 1000);
   }
 
   try {
     const purchases = await prisma.productProfitPurchase.findMany({
       where: {
-        purchase_date: {
-          gte: month.start,
-          lt: month.end,
-        },
+        ...(end ? { purchase_date: { lt: end } } : {}),
       },
       include: {
         product: true,

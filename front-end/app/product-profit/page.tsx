@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { API_BASE_URL } from "@/lib/config";
 import { formatCurrency } from "@/lib/currency";
+import { getCurrentMonthDateRange } from "@/lib/date";
 import SearchableSelect from "../components/SearchableSelect";
 
 type Product = {
@@ -41,11 +42,6 @@ type ProductProfit = {
   salesRevenue: number;
 };
 
-function getLocalMonth() {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
-}
-
 function getLocalDate(value: string) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "";
@@ -59,8 +55,20 @@ function getProductLabel(product: Product) {
   return [product.product_name, product.type, product.size].filter(Boolean).join(" ");
 }
 
+function getLaoApiError(message: unknown, fallback: string) {
+  const translations: Record<string, string> = {
+    "Product not found": "ບໍ່ພົບສິນຄ້ານີ້.",
+    "Purchase entry not found": "ບໍ່ພົບລາຍການຊື້ນີ້.",
+    "Failed to save purchase cost": "ບັນທຶກຕົ້ນທຶນການຊື້ບໍ່ສຳເລັດ.",
+    "Failed to delete purchase cost": "ລຶບຕົ້ນທຶນການຊື້ບໍ່ສຳເລັດ.",
+  };
+  return typeof message === "string" ? translations[message] ?? fallback : fallback;
+}
+
 export default function ProductProfitPage() {
-  const [month, setMonth] = useState(getLocalMonth);
+  const [defaultDateRange] = useState(getCurrentMonthDateRange);
+  const [startDate, setStartDate] = useState(defaultDateRange.startDate);
+  const [endDate, setEndDate] = useState(defaultDateRange.endDate);
   const [products, setProducts] = useState<Product[]>([]);
   const [salesOrders, setSalesOrders] = useState<SalesOrder[]>([]);
   const [purchases, setPurchases] = useState<PurchaseEntry[]>([]);
@@ -71,7 +79,7 @@ export default function ProductProfitPage() {
   const [refreshKey, setRefreshKey] = useState(0);
   const [purchaseForm, setPurchaseForm] = useState({
     productId: "",
-    purchaseDate: `${getLocalMonth()}-01`,
+    purchaseDate: defaultDateRange.startDate,
     quantity: "",
     unitCost: "",
   });
@@ -80,6 +88,10 @@ export default function ProductProfitPage() {
     let cancelled = false;
 
     async function loadReport() {
+      if (!startDate || !endDate || startDate > endDate) {
+        setLoading(false);
+        return;
+      }
       setLoading(true);
       setError("");
 
@@ -87,13 +99,13 @@ export default function ProductProfitPage() {
         const [productsResponse, salesResponse, purchasesResponse] = await Promise.all([
           fetch(`${API_BASE_URL}/api/products`),
           fetch(`${API_BASE_URL}/api/sales-orders`),
-          fetch(`${API_BASE_URL}/api/product-profit-purchases?month=${encodeURIComponent(month)}`),
+          fetch(`${API_BASE_URL}/api/product-profit-purchases?dateTo=${encodeURIComponent(endDate)}`),
         ]);
         const failedResponse = [productsResponse, salesResponse, purchasesResponse]
           .find((response) => !response.ok);
         if (failedResponse) {
           const data = await failedResponse.json();
-          throw new Error(data.error || "Failed to load monthly product profit data.");
+          throw new Error(getLaoApiError(data.error, "ບໍ່ສາມາດໂຫຼດຂໍ້ມູນກຳໄລສິນຄ້າໄດ້."));
         }
 
         const [productsData, salesData, purchasesData] = await Promise.all([
@@ -107,9 +119,9 @@ export default function ProductProfitPage() {
           setPurchases(Array.isArray(purchasesData) ? purchasesData : []);
         }
       } catch (loadError) {
-        console.error("Failed to load monthly product profit data", loadError);
+        console.error("Failed to load product profit data", loadError);
         if (!cancelled) {
-          setError(loadError instanceof Error ? loadError.message : "Failed to load monthly product profit data.");
+          setError(getLaoApiError(loadError instanceof Error ? loadError.message : null, "ບໍ່ສາມາດໂຫຼດຂໍ້ມູນກຳໄລສິນຄ້າໄດ້."));
         }
       } finally {
         if (!cancelled) setLoading(false);
@@ -120,7 +132,27 @@ export default function ProductProfitPage() {
     return () => {
       cancelled = true;
     };
-  }, [month, refreshKey]);
+  }, [startDate, endDate, refreshKey]);
+
+  const validDateRange = Boolean(startDate && endDate && startDate <= endDate);
+  const carriedCostByProduct = useMemo(() => {
+    const totals = new Map<number, { quantity: number; value: number }>();
+    for (const purchase of purchases) {
+      const purchaseDate = getLocalDate(purchase.purchase_date);
+      if (purchaseDate > endDate) continue;
+      const existing = totals.get(purchase.product.product_id) ?? { quantity: 0, value: 0 };
+      existing.quantity += purchase.quantity;
+      existing.value += purchase.quantity * purchase.unit_cost;
+      totals.set(purchase.product.product_id, existing);
+    }
+    const costs = new Map<number, number>();
+    for (const [productId, total] of totals) {
+      if (total.quantity > 0) {
+        costs.set(productId, total.value / total.quantity);
+      }
+    }
+    return costs;
+  }, [endDate, purchases]);
 
   const productProfits = useMemo(() => {
     const totals = new Map<number, ProductProfit>();
@@ -142,6 +174,8 @@ export default function ProductProfitPage() {
     };
 
     for (const purchase of purchases) {
+      const purchaseDate = getLocalDate(purchase.purchase_date);
+      if (purchaseDate < startDate || purchaseDate > endDate) continue;
       const total = ensureProduct(purchase.product.product_id, purchase.product);
       if (!total) continue;
       total.quantityPurchased += purchase.quantity;
@@ -149,7 +183,8 @@ export default function ProductProfitPage() {
     }
 
     for (const order of salesOrders) {
-      if (!getLocalDate(order.order_date).startsWith(`${month}-`)) continue;
+      const orderDate = getLocalDate(order.order_date);
+      if (orderDate < startDate || orderDate > endDate) continue;
       const details = order.details ?? [];
       const subtotal = details.reduce(
         (sum, detail) => sum + detail.quantity_sold * detail.sold_at_price,
@@ -172,7 +207,7 @@ export default function ProductProfitPage() {
     return [...totals.values()].sort(
       (first, second) => getProductLabel(first.product).localeCompare(getProductLabel(second.product)),
     );
-  }, [month, products, purchases, salesOrders]);
+  }, [startDate, endDate, products, purchases, salesOrders]);
 
   const productOptions = useMemo(
     () => products.map((product) => ({
@@ -182,22 +217,54 @@ export default function ProductProfitPage() {
     })),
     [products],
   );
+  const purchasePeriodPurchases = purchases.filter((purchase) => {
+    const purchaseDate = getLocalDate(purchase.purchase_date);
+    return validDateRange && purchaseDate >= startDate && purchaseDate <= endDate;
+  });
 
   const netSales = productProfits.reduce((sum, item) => sum + item.salesRevenue, 0);
   const estimatedCostOfGoodsSold = productProfits.reduce((sum, item) => {
-    if (item.quantityPurchased === 0) return sum;
-    const averageCost = item.purchaseValue / item.quantityPurchased;
-    return sum + item.quantitySold * averageCost;
+    const carriedCost = carriedCostByProduct.get(item.product.product_id);
+    if (carriedCost === undefined) return sum;
+    return sum + item.quantitySold * carriedCost;
   }, 0);
   const missingCosts = productProfits.some(
-    (item) => item.quantitySold > 0 && item.quantityPurchased === 0,
+    (item) => item.quantitySold > 0 && !carriedCostByProduct.has(item.product.product_id),
   );
   const estimatedProfit = missingCosts ? null : netSales - estimatedCostOfGoodsSold;
+  const profitMargin = estimatedProfit !== null && netSales > 0
+    ? (estimatedProfit / netSales) * 100
+    : null;
+  const itemsNeedingCost = productProfits.filter(
+    (item) => item.quantitySold > 0 && !carriedCostByProduct.has(item.product.product_id),
+  );
+  const soldProductCount = productProfits.filter((item) => item.quantitySold > 0).length;
+  const costCoverage = soldProductCount > 0
+    ? ((soldProductCount - itemsNeedingCost.length) / soldProductCount) * 100
+    : 100;
+  const totalPurchaseCost = purchasePeriodPurchases.reduce(
+    (sum, purchase) => sum + purchase.quantity * purchase.unit_cost,
+    0,
+  );
+  const profitableProducts = productProfits
+    .map((item) => {
+      const averageCost = carriedCostByProduct.get(item.product.product_id) ?? null;
+      const cost = averageCost === null ? null : item.quantitySold * averageCost;
+      return {
+        ...item,
+        profit: cost === null && item.quantitySold > 0
+          ? null
+          : item.salesRevenue - (cost ?? 0),
+      };
+    })
+    .filter((item) => item.quantitySold > 0 && item.profit !== null)
+    .sort((first, second) => (second.profit ?? 0) - (first.profit ?? 0));
+  const topProduct = profitableProducts[0];
 
   async function handleAddPurchase(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!purchaseForm.productId) {
-      setError("Select a product before adding the purchase cost.");
+      setError("ກະລຸນາເລືອກສິນຄ້າກ່ອນເພີ່ມຕົ້ນທຶນການຊື້.");
       return;
     }
 
@@ -217,18 +284,20 @@ export default function ProductProfitPage() {
         }),
       });
       const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Failed to save purchase cost.");
+      if (!response.ok) {
+        throw new Error(getLaoApiError(data.error, "ບັນທຶກຕົ້ນທຶນການຊື້ບໍ່ສຳເລັດ."));
+      }
 
       setPurchaseForm((previous) => ({
         ...previous,
         quantity: "",
         unitCost: "",
       }));
-      setMessage("Purchase cost added.");
+      setMessage("ເພີ່ມຕົ້ນທຶນການຊື້ແລ້ວ.");
       setRefreshKey((key) => key + 1);
     } catch (saveError) {
       console.error("Failed to save purchase cost", saveError);
-      setError(saveError instanceof Error ? saveError.message : "Failed to save purchase cost.");
+      setError(getLaoApiError(saveError instanceof Error ? saveError.message : null, "ບັນທຶກຕົ້ນທຶນການຊື້ບໍ່ສຳເລັດ."));
     } finally {
       setSaving(false);
     }
@@ -245,13 +314,15 @@ export default function ProductProfitPage() {
         body: JSON.stringify({ id }),
       });
       const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Failed to delete purchase cost.");
+      if (!response.ok) {
+        throw new Error(getLaoApiError(data.error, "ລຶບຕົ້ນທຶນການຊື້ບໍ່ສຳເລັດ."));
+      }
 
-      setMessage("Purchase cost deleted.");
+      setMessage("ລຶບຕົ້ນທຶນການຊື້ແລ້ວ.");
       setRefreshKey((key) => key + 1);
     } catch (deleteError) {
       console.error("Failed to delete purchase cost", deleteError);
-      setError(deleteError instanceof Error ? deleteError.message : "Failed to delete purchase cost.");
+      setError(getLaoApiError(deleteError instanceof Error ? deleteError.message : null, "ລຶບຕົ້ນທຶນການຊື້ບໍ່ສຳເລັດ."));
     }
   }
 
@@ -259,33 +330,54 @@ export default function ProductProfitPage() {
     <main className="min-h-screen bg-[#f3f6f5] px-4 py-6 text-slate-900 sm:px-6 sm:py-10 lg:px-8">
       <div className="mx-auto max-w-7xl">
         <header className="mb-7 rounded-3xl bg-[#103f3a] px-6 py-7 text-white shadow-lg shadow-teal-950/10 sm:px-9 sm:py-9">
-          <p className="text-xs font-semibold tracking-[0.2em] text-teal-200 uppercase">Monthly report</p>
+          <p className="text-xs font-semibold tracking-[0.2em] text-teal-200 uppercase">ລາຍງານຕາມຊ່ວງວັນທີ</p>
           <div className="mt-3 flex flex-wrap items-end justify-between gap-5">
             <div>
-              <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Product profit</h1>
+              <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">ກຳໄລສິນຄ້າ</h1>
               <p className="mt-2 max-w-2xl text-sm leading-6 text-teal-50/75">
-                Enter purchase costs for the month. Sales quantities and prices are read from sales orders;
-                warehouse stock is not changed.
+                ຄິດໄລ່ຕົ້ນທຶນດ້ວຍລາຄາສະເລ່ຍຖ່ວງນ້ຳໜັກ. ບັນທຶກລາຍການຊື້ເມື່ອມີການຊື້; ລະບົບຈະນຳຕົ້ນທຶນເກົ່າມາໃຊ້ຕໍ່ໂດຍອັດຕະໂນມັດ.
               </p>
             </div>
-            <label className="text-sm font-medium text-teal-50">
-              Report month
-              <input
-                type="month"
-                value={month}
-                onChange={(event) => {
-                  setMonth(event.target.value);
-                  setPurchaseForm((previous) => ({
-                    ...previous,
-                    purchaseDate: `${event.target.value}-01`,
-                  }));
-                  setMessage("");
-                }}
-                className="mt-1 block rounded-lg border border-white/30 bg-white px-3 py-2 text-slate-900"
-              />
-            </label>
+            <div className="rounded-2xl border border-white/15 bg-white/10 px-4 py-3 backdrop-blur-sm">
+              <p className="text-[11px] font-medium tracking-wide text-teal-100/70 uppercase">ຊ່ວງວັນທີລາຍງານ</p>
+              <div className="mt-2 flex flex-wrap items-end gap-2">
+                <label className="text-xs text-teal-100/80">
+                  ແຕ່ວັນທີ
+                <input
+                  type="date"
+                  value={startDate}
+                  onChange={(event) => {
+                    setStartDate(event.target.value);
+                    setPurchaseForm((previous) => ({ ...previous, purchaseDate: event.target.value || previous.purchaseDate }));
+                    setMessage("");
+                  }}
+                  className="mt-1 block h-9 rounded-lg border border-white/30 bg-white px-3 text-sm text-slate-900"
+                />
+                </label>
+                <label className="text-xs text-teal-100/80">
+                  ເຖິງວັນທີ
+                  <input
+                    type="date"
+                    value={endDate}
+                    onChange={(event) => {
+                      setEndDate(event.target.value);
+                      setMessage("");
+                    }}
+                    className="mt-1 block h-9 rounded-lg border border-white/30 bg-white px-3 text-sm text-slate-900"
+                  />
+                </label>
+              </div>
+            </div>
           </div>
         </header>
+
+        {!validDateRange && (
+          <p role="alert" className="mb-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            {!startDate || !endDate
+              ? "ກະລຸນາເລືອກວັນທີເລີ່ມຕົ້ນ ແລະ ວັນທີສິ້ນສຸດ."
+              : "ວັນທີເລີ່ມຕົ້ນຕ້ອງບໍ່ຢູ່ຫຼັງວັນທີສິ້ນສຸດ."}
+          </p>
+        )}
 
         {error && (
           <p role="alert" className="mb-5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
@@ -298,48 +390,97 @@ export default function ProductProfitPage() {
           </p>
         )}
 
-        <section aria-label="Monthly profit summary" className="mb-6 grid gap-4 sm:grid-cols-3">
+        <section aria-label="ສະຫຼຸບກຳໄລຕາມຊ່ວງວັນທີ" className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {[
-            { label: "Net sales (before tax)", value: formatCurrency(netSales) },
+            { label: "ຍອດຂາຍສຸດທິ", value: formatCurrency(netSales), note: `ຂາຍໄດ້ ${soldProductCount} ລາຍການສິນຄ້າ` },
             {
-              label: "Estimated cost of goods sold",
-              value: missingCosts ? "Incomplete" : formatCurrency(estimatedCostOfGoodsSold),
+              label: "ຕົ້ນທຶນສິນຄ້າທີ່ຂາຍ",
+              value: missingCosts ? "ຂໍ້ມູນບໍ່ຄົບ" : formatCurrency(estimatedCostOfGoodsSold),
+              note: `ລາຍການຊື້ໃນຊ່ວງນີ້ ${formatCurrency(totalPurchaseCost)}`,
             },
             {
-              label: "Estimated product profit",
-              value: estimatedProfit === null ? "Incomplete" : formatCurrency(estimatedProfit),
+              label: "ກຳໄລໂດຍປະມານ",
+              value: estimatedProfit === null ? "ຂໍ້ມູນບໍ່ຄົບ" : formatCurrency(estimatedProfit),
+              note: profitMargin === null ? "ລໍຖ້າຂໍ້ມູນຕົ້ນທຶນໃຫ້ຄົບ" : `ອັດຕາກຳໄລ ${profitMargin.toFixed(1)}%`,
+            },
+            {
+              label: "ການຄອບຄຸມຕົ້ນທຶນ",
+              value: `${costCoverage.toFixed(0)}%`,
+              note: `ມີຕົ້ນທຶນ ${soldProductCount - itemsNeedingCost.length} ໃນ ${soldProductCount} ລາຍການທີ່ຂາຍ`,
             },
           ].map((item) => (
             <article key={item.label} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-              <p className="text-sm font-medium text-slate-500">{item.label}</p>
-              <p className="mt-2 text-2xl font-semibold tracking-tight text-slate-900">{item.value}</p>
+              <p className="text-xs font-semibold tracking-wide text-slate-500 uppercase">{item.label}</p>
+              <p className="mt-3 text-2xl font-semibold tracking-tight text-slate-900">{item.value}</p>
+              <p className="mt-1 text-xs text-slate-500">{item.note}</p>
             </article>
           ))}
         </section>
 
-        {missingCosts && (
-          <p className="mb-6 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-            Add at least one purchase entry for each product sold this month to complete the profit calculation.
-          </p>
-        )}
+        {itemsNeedingCost.length > 0 ? (
+          <section className="mb-6 rounded-2xl border border-amber-200 bg-amber-50/70 p-5 shadow-sm">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <p className="text-xs font-semibold tracking-wide text-amber-800 uppercase">ຕ້ອງການຂໍ້ມູນຕົ້ນທຶນ</p>
+                <h2 className="mt-1 font-semibold text-amber-950">
+                  ສິນຄ້າທີ່ຂາຍແລ້ວ {itemsNeedingCost.length} ລາຍການ ຍັງບໍ່ມີຕົ້ນທຶນການຊື້
+                </h2>
+              </div>
+              <p className="text-xs text-amber-800">ເລືອກສິນຄ້າເພື່ອເພີ່ມລາຍການຊື້ດ້ານລຸ່ມ.</p>
+            </div>
+            <div className="mt-4 flex flex-wrap gap-2">
+              {itemsNeedingCost.map((item) => (
+                <button
+                  key={item.product.product_id}
+                  type="button"
+                  onClick={() => {
+                    setPurchaseForm((previous) => ({
+                      ...previous,
+                      productId: String(item.product.product_id),
+                    }));
+                    document.getElementById("add-purchase-cost")?.scrollIntoView({ behavior: "smooth", block: "center" });
+                  }}
+                  className="rounded-full border border-amber-300 bg-white px-3 py-1.5 text-sm font-medium text-amber-950 transition hover:border-amber-500 hover:bg-amber-100"
+                >
+                  {getProductLabel(item.product)}
+                  <span className="ml-2 text-amber-700">+ ຕົ້ນທຶນ</span>
+                </button>
+              ))}
+            </div>
+          </section>
+        ) : soldProductCount > 0 ? (
+          <section className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/70 px-5 py-4 shadow-sm">
+            <div>
+              <p className="text-xs font-semibold tracking-wide text-emerald-700 uppercase">ຄົບຖ້ວນ</p>
+              <p className="mt-1 text-sm font-semibold text-emerald-950">ມີຂໍ້ມູນຕົ້ນທຶນສຳລັບສິນຄ້າທີ່ຂາຍທຸກລາຍການແລ້ວ.</p>
+            </div>
+            {topProduct && (
+              <p className="text-sm text-emerald-900">
+                ກຳໄລສູງສຸດ: <span className="font-semibold">{getProductLabel(topProduct.product)}</span>
+                <span className="ml-2 font-semibold">{formatCurrency(topProduct.profit ?? 0)}</span>
+              </p>
+            )}
+          </section>
+        ) : null}
 
-        <section className="mb-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-          <h2 className="text-lg font-semibold">Add purchase cost</h2>
+        <section id="add-purchase-cost" className="mb-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+          <h2 className="text-lg font-semibold">ເພີ່ມຕົ້ນທຶນການຊື້</h2>
           <p className="mt-1 text-sm text-slate-500">
-            These entries are only for profit calculations and do not update warehouse quantities.
+            ລາຍການນີ້ໃຊ້ສຳລັບຄິດໄລ່ກຳໄລເທົ່ານັ້ນ ແລະ ບໍ່ປ່ຽນຈຳນວນສິນຄ້າໃນສາງ.
           </p>
           <form onSubmit={handleAddPurchase} className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-6">
             <div className="sm:col-span-2 lg:col-span-2">
               <SearchableSelect
-                label="Product"
+                label="ສິນຄ້າ"
                 options={productOptions}
                 value={purchaseForm.productId}
                 onChange={(productId) => setPurchaseForm((previous) => ({ ...previous, productId }))}
-                placeholder="Search product name"
+                placeholder="ຄົ້ນຫາຊື່ສິນຄ້າ"
+                noResultsLabel="ບໍ່ພົບສິນຄ້າທີ່ກົງກັນ."
               />
             </div>
             <label className="text-sm font-medium text-slate-700">
-              Purchase date
+              ວັນທີຊື້
               <input
                 required
                 type="date"
@@ -349,7 +490,7 @@ export default function ProductProfitPage() {
               />
             </label>
             <label className="text-sm font-medium text-slate-700">
-              Quantity
+              ຈຳນວນ
               <input
                 required
                 type="number"
@@ -361,7 +502,7 @@ export default function ProductProfitPage() {
               />
             </label>
             <label className="text-sm font-medium text-slate-700">
-              Cost per unit
+              ຕົ້ນທຶນຕໍ່ຫົວໜ່ວຍ
               <input
                 required
                 type="number"
@@ -377,48 +518,50 @@ export default function ProductProfitPage() {
               disabled={saving || loading || products.length === 0}
               className="self-end rounded-lg bg-cyan-700 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-cyan-800 disabled:cursor-not-allowed disabled:opacity-60"
             >
-              {saving ? "Saving..." : "Add purchase"}
+              {saving ? "ກຳລັງບັນທຶກ..." : "ເພີ່ມລາຍການຊື້"}
             </button>
           </form>
         </section>
 
         {loading ? (
           <div role="status" className="rounded-2xl border border-slate-200 bg-white px-6 py-10 text-sm text-slate-600 shadow-sm">
-            Loading monthly report...
+            ກຳລັງໂຫຼດລາຍງານ...
           </div>
         ) : (
           <>
-            <section aria-label="Product profit details" className="mb-6 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+            <section aria-label="ລາຍລະອຽດກຳໄລຕາມສິນຄ້າ" className="mb-6 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
               <div className="border-b border-slate-200 px-5 py-4">
-                <h2 className="font-semibold">Profit by product</h2>
+                <h2 className="font-semibold">ກຳໄລແຍກຕາມສິນຄ້າ</h2>
                 <p className="mt-1 text-sm text-slate-500">
-                  Average cost is weighted by purchase quantity for the selected month.
+                  ຕົ້ນທຶນສະເລ່ຍຖ່ວງນ້ຳໜັກຕາມຈຳນວນຊື້ ຈົນເຖິງວັນສິ້ນສຸດ.
                 </p>
               </div>
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[900px] text-left text-sm">
+                <table className="w-full min-w-[980px] text-left text-sm">
                   <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
                     <tr>
-                      <th className="px-4 py-3 font-semibold">Product</th>
-                      <th className="px-4 py-3 text-right font-semibold">Qty purchased</th>
-                      <th className="px-4 py-3 text-right font-semibold">Average cost</th>
-                      <th className="px-4 py-3 text-right font-semibold">Qty sold</th>
-                      <th className="px-4 py-3 text-right font-semibold">Net sales</th>
-                      <th className="px-4 py-3 text-right font-semibold">Est. cost</th>
-                      <th className="px-4 py-3 text-right font-semibold">Est. profit</th>
+                      <th className="px-4 py-3 font-semibold">ສິນຄ້າ</th>
+                      <th className="px-4 py-3 text-right font-semibold">ຈຳນວນຊື້</th>
+                      <th className="px-4 py-3 text-right font-semibold">ຕົ້ນທຶນສະເລ່ຍ</th>
+                      <th className="px-4 py-3 text-right font-semibold">ຈຳນວນຂາຍ</th>
+                      <th className="px-4 py-3 text-right font-semibold">ຍອດຂາຍສຸດທິ</th>
+                      <th className="px-4 py-3 text-right font-semibold">ຕົ້ນທຶນໂດຍປະມານ</th>
+                      <th className="px-4 py-3 text-right font-semibold">ກຳໄລໂດຍປະມານ</th>
+                      <th className="px-4 py-3 text-right font-semibold">ອັດຕາກຳໄລ</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {productProfits.map((item) => {
-                      const averageCost = item.quantityPurchased > 0
-                        ? item.purchaseValue / item.quantityPurchased
-                        : null;
+                      const averageCost = carriedCostByProduct.get(item.product.product_id) ?? null;
                       const costOfGoodsSold = averageCost === null
                         ? null
                         : item.quantitySold * averageCost;
                       const profit = costOfGoodsSold === null && item.quantitySold > 0
                         ? null
                         : item.salesRevenue - (costOfGoodsSold ?? 0);
+                      const margin = profit !== null && item.salesRevenue > 0
+                        ? (profit / item.salesRevenue) * 100
+                        : null;
 
                       return (
                         <tr key={item.product.product_id}>
@@ -432,15 +575,21 @@ export default function ProductProfitPage() {
                             "px-4 py-3 text-right font-semibold",
                             profit === null ? "text-amber-700" : profit >= 0 ? "text-emerald-700" : "text-rose-700",
                           ].join(" ")}>
-                            {profit === null ? "Add cost" : formatCurrency(profit)}
+                            {profit === null ? "ເພີ່ມຕົ້ນທຶນ" : formatCurrency(profit)}
+                          </td>
+                          <td className={[
+                            "px-4 py-3 text-right font-medium",
+                            margin === null ? "text-slate-400" : margin >= 0 ? "text-emerald-700" : "text-rose-700",
+                          ].join(" ")}>
+                            {margin === null ? "—" : `${margin.toFixed(1)}%`}
                           </td>
                         </tr>
                       );
                     })}
                     {productProfits.length === 0 && (
                       <tr>
-                        <td colSpan={7} className="px-4 py-8 text-center text-slate-500">
-                          No purchases or sales found for this month.
+                        <td colSpan={8} className="px-4 py-8 text-center text-slate-500">
+                          ບໍ່ພົບລາຍການຊື້ ຫຼື ຂາຍໃນຊ່ວງວັນທີນີ້.
                         </td>
                       </tr>
                     )}
@@ -449,24 +598,24 @@ export default function ProductProfitPage() {
               </div>
             </section>
 
-            <section aria-label="Purchase cost entries" className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+            <section aria-label="ລາຍການຕົ້ນທຶນການຊື້" className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
               <div className="border-b border-slate-200 px-5 py-4">
-                <h2 className="font-semibold">Purchase entries for {month}</h2>
+                <h2 className="font-semibold">ລາຍການຊື້ໃນຊ່ວງວັນທີທີ່ເລືອກ</h2>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[640px] text-left text-sm">
                   <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
                     <tr>
-                      <th className="px-4 py-3 font-semibold">Date</th>
-                      <th className="px-4 py-3 font-semibold">Product</th>
-                      <th className="px-4 py-3 text-right font-semibold">Quantity</th>
-                      <th className="px-4 py-3 text-right font-semibold">Unit cost</th>
-                      <th className="px-4 py-3 text-right font-semibold">Total cost</th>
-                      <th className="px-4 py-3 text-right font-semibold">Action</th>
+                      <th className="px-4 py-3 font-semibold">ວັນທີ</th>
+                      <th className="px-4 py-3 font-semibold">ສິນຄ້າ</th>
+                      <th className="px-4 py-3 text-right font-semibold">ຈຳນວນ</th>
+                      <th className="px-4 py-3 text-right font-semibold">ຕົ້ນທຶນຕໍ່ຫົວໜ່ວຍ</th>
+                      <th className="px-4 py-3 text-right font-semibold">ຕົ້ນທຶນລວມ</th>
+                      <th className="px-4 py-3 text-right font-semibold">ຈັດການ</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {purchases.map((purchase) => (
+                    {purchasePeriodPurchases.map((purchase) => (
                       <tr key={purchase.id}>
                         <td className="px-4 py-3">{purchase.purchase_date.slice(0, 10)}</td>
                         <td className="px-4 py-3 font-medium">{getProductLabel(purchase.product)}</td>
@@ -479,15 +628,15 @@ export default function ProductProfitPage() {
                             onClick={() => void handleDeletePurchase(purchase.id)}
                             className="font-medium text-rose-700 hover:text-rose-900"
                           >
-                            Delete
+                            ລຶບ
                           </button>
                         </td>
                       </tr>
                     ))}
-                    {purchases.length === 0 && (
+                    {purchasePeriodPurchases.length === 0 && (
                       <tr>
                         <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
-                          No purchase cost entries for this month yet.
+                          ບໍ່ມີລາຍການຊື້ໃນຊ່ວງວັນທີນີ້. ລະບົບຈະນຳຕົ້ນທຶນກ່ອນວັນເລີ່ມຕົ້ນມາໃຊ້ຕໍ່.
                         </td>
                       </tr>
                     )}

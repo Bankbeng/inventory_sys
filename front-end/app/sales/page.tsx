@@ -35,6 +35,11 @@ type Vehicle = {
   vehicle_name: string;
 };
 
+type Staff = {
+  staff_id: number;
+  staff_name: string;
+};
+
 type ProductStock = {
   product_id: number;
   quantity: number;
@@ -59,7 +64,7 @@ type SalesOrder = {
   total_amount: number;
   is_paid: boolean;
   order_date: string;
-  salesperson?: { staff_name: string };
+  salesperson?: { staff_id: number; staff_name: string };
   sourceWarehouse?: { warehouse_name: string };
   sourceVehicle?: { vehicle_name: string };
   details?: OrderDetail[];
@@ -148,11 +153,13 @@ export default function SalesPage() {
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
+  const [staff, setStaff] = useState<Staff[]>([]);
   const [warehouseStocks, setWarehouseStocks] = useState<ProductStock[]>([]);
   const [vehicleStocks, setVehicleStocks] = useState<ProductStock[]>([]);
   const [orderDateFrom, setOrderDateFrom] = useState<string | null>(null);
   const [orderDateTo, setOrderDateTo] = useState<string | null>(null);
   const [sourceFilter, setSourceFilter] = useState("all");
+  const [salespersonFilter, setSalespersonFilter] = useState("all");
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -180,6 +187,9 @@ export default function SalesPage() {
           sourceId,
         );
       }
+      if (salespersonFilter !== "all") {
+        salesParams.set("salespersonId", salespersonFilter);
+      }
       if (orderDateFrom) {
         salesParams.set("dateFrom", orderDateFrom);
         salesParams.set(
@@ -203,6 +213,7 @@ export default function SalesPage() {
         customerResponse,
         warehouseStockResponse,
         vehicleStockResponse,
+        staffResponse,
       ] = await Promise.all([
         fetch(`${API_BASE_URL}/api/sales-orders?${salesParams}`),
         fetch(`${API_BASE_URL}/api/products`),
@@ -211,6 +222,7 @@ export default function SalesPage() {
         fetch(`${API_BASE_URL}/api/customers`),
         fetch(`${API_BASE_URL}/api/warehouse-stocks`),
         fetch(`${API_BASE_URL}/api/vehicle-stocks`),
+        fetch(`${API_BASE_URL}/api/staff`),
       ]);
 
       if (!customerResponse.ok) {
@@ -219,6 +231,9 @@ export default function SalesPage() {
 
       if (!warehouseStockResponse.ok || !vehicleStockResponse.ok) {
         throw new Error("Failed to load stock availability.");
+      }
+      if (!staffResponse.ok) {
+        throw new Error("Failed to load salesperson records.");
       }
 
       const [
@@ -229,6 +244,7 @@ export default function SalesPage() {
         customerData,
         warehouseStockData,
         vehicleStockData,
+        staffData,
       ] = await Promise.all([
         salesResponse.json(),
         productResponse.json(),
@@ -237,6 +253,7 @@ export default function SalesPage() {
         customerResponse.json(),
         warehouseStockResponse.json(),
         vehicleStockResponse.json(),
+        staffResponse.json(),
       ]);
 
       if (!Array.isArray(salesData.items) || !Number.isInteger(salesData.pagination?.totalPages)) {
@@ -250,6 +267,7 @@ export default function SalesPage() {
       const nextCustomers = Array.isArray(customerData) ? customerData : [];
       const nextWarehouseStocks = Array.isArray(warehouseStockData) ? warehouseStockData : [];
       const nextVehicleStocks = Array.isArray(vehicleStockData) ? vehicleStockData : [];
+      const nextStaff = Array.isArray(staffData) ? staffData : [];
 
       setSales(nextSales);
       setProducts(nextProducts);
@@ -258,6 +276,7 @@ export default function SalesPage() {
       setCustomers(nextCustomers);
       setWarehouseStocks(nextWarehouseStocks);
       setVehicleStocks(nextVehicleStocks);
+      setStaff(nextStaff);
 
       if (nextProducts[0]) {
         setForm((current) => ({
@@ -283,7 +302,7 @@ export default function SalesPage() {
       setLoading(false);
       setStockLoading(false);
     }
-  }, [page, orderDateFrom, orderDateTo, sourceFilter]);
+  }, [page, orderDateFrom, orderDateTo, sourceFilter, salespersonFilter]);
 
   useEffect(() => {
     if (orderDateFrom === null && orderDateTo === null) {
@@ -785,6 +804,24 @@ export default function SalesPage() {
                   </option>
                 ))}
               </optgroup>
+            </select>
+          </label>
+          <label className="text-sm font-medium text-slate-700">
+            <span className="mb-2 block">Salesperson</span>
+            <select
+              value={salespersonFilter}
+              onChange={(event) => {
+                setSalespersonFilter(event.target.value);
+                setPage(1);
+              }}
+              className="min-w-52 rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-slate-900 outline-none transition focus:border-cyan-400"
+            >
+              <option value="all">All salespeople</option>
+              {staff.map((person) => (
+                <option key={person.staff_id} value={String(person.staff_id)}>
+                  {person.staff_name}
+                </option>
+              ))}
             </select>
           </label>
           <label className="text-sm font-medium text-slate-700">

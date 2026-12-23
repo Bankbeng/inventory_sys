@@ -21,14 +21,17 @@ export async function GET(request: Request) {
     const timezoneOffsetToValue = url.searchParams.get("timezoneOffsetTo") ?? url.searchParams.get("timezoneOffset");
     const sourceWarehouseIdValue = url.searchParams.get("sourceWarehouseId");
     const sourceVehicleIdValue = url.searchParams.get("sourceVehicleId");
+    const salespersonIdValue = url.searchParams.get("salespersonId");
     const isPaginated = pageValue !== null || pageSizeValue !== null || search !== "" ||
       dateFromValue !== null || dateToValue !== null ||
-      sourceWarehouseIdValue !== null || sourceVehicleIdValue !== null;
+      sourceWarehouseIdValue !== null || sourceVehicleIdValue !== null ||
+      salespersonIdValue !== null;
     const page = pageValue === null ? 1 : Number(pageValue);
     const pageSize = pageSizeValue === null ? 50 : Number(pageSizeValue);
     const orderNumberSearch = search.replace(/^SO-/i, "").trim();
     const sourceWarehouseId = sourceWarehouseIdValue === null ? null : Number(sourceWarehouseIdValue);
     const sourceVehicleId = sourceVehicleIdValue === null ? null : Number(sourceVehicleIdValue);
+    const salespersonId = salespersonIdValue === null ? null : Number(salespersonIdValue);
 
     if (
       isPaginated &&
@@ -37,6 +40,16 @@ export async function GET(request: Request) {
     ) {
       return NextResponse.json(
         { error: "page must be a positive integer and pageSize must be between 1 and 100" },
+        { status: 400, headers: corsHeaders },
+      );
+    }
+
+    if (
+      salespersonIdValue !== null &&
+      (salespersonId === null || !Number.isInteger(salespersonId) || salespersonId <= 0)
+    ) {
+      return NextResponse.json(
+        { error: "salespersonId must be a valid positive integer" },
         { status: 400, headers: corsHeaders },
       );
     }
@@ -117,6 +130,9 @@ export async function GET(request: Request) {
     }
     if (sourceVehicleId !== null) {
       conditions.push({ source_vehicle_id: sourceVehicleId });
+    }
+    if (salespersonId !== null) {
+      conditions.push({ salesperson_id: salespersonId });
     }
 
     const where: Prisma.SalesOrderWhereInput | undefined = conditions.length

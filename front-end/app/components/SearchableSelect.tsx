@@ -14,12 +14,14 @@ export default function SearchableSelect({
   value,
   onChange,
   placeholder,
+  noResultsLabel = "No matches found.",
 }: {
   label: string;
   options: SearchOption[];
   value: string;
   onChange: (value: string) => void;
   placeholder: string;
+  noResultsLabel?: string;
 }) {
   const listId = useId();
   const [query, setQuery] = useState("");
@@ -113,7 +115,7 @@ export default function SearchableSelect({
             ))
           ) : (
             <li role="status" className="px-3 py-2 text-sm text-slate-500">
-              No matches found.
+              {noResultsLabel}
             </li>
           )}
         </ul>
