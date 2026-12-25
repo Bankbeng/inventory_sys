@@ -221,6 +221,7 @@ textarea {
 .invoice-meta dd {
   margin-top: 0.25rem;
   font-weight: 600;
+  white-space: nowrap;
 }
 
 .invoice-items-wrap {

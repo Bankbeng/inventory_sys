@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { API_BASE_URL } from "@/lib/config";
 import { formatCurrency } from "@/lib/currency";
 import { formatStockQuantity, getUnitsPerPack } from "@/lib/stock-units";
-import { formatDate } from "@/lib/date";
+import { formatDate, formatDateTime } from "@/lib/date";
 import { formatSalesOrderNumber } from "@/lib/order-number";
 import BrandMark from "../components/BrandMark";
 import SearchableSelect from "../components/SearchableSelect";
@@ -1001,7 +1001,7 @@ export default function SalesPage() {
                   </div>
                   <div>
                     <dt>Date</dt>
-                    <dd>{formatDate(invoiceOrder.order_date)}</dd>
+                    <dd>{formatDateTime(invoiceOrder.order_date)}</dd>
                   </div>
                   <div>
                     <dt>Credit term</dt>
